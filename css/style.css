@@ -1889,3 +1889,14 @@ body {
         flex: 1;
     }
 }
+
+/* 滚动策略：页面自身不做滚动容器；标签内容滚到边界后，垂直手势交给外层聊天页。
+   横向标签栏与弹窗内部滚动保持不变。 */
+html, body { overflow: hidden; overflow: clip; }
+.container { box-sizing: border-box; overflow: hidden; overflow: clip; }
+.tab-content, .tabs-nav { overscroll-behavior-y: auto; }
+
+/* 老 iOS：让宿主页面直接接手手势（沿用原有做法）。 */
+@supports (-webkit-touch-callout: none) {
+    html, body { overflow: visible; }
+}

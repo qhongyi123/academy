@@ -2092,3 +2092,82 @@ document.addEventListener('click', function(e) {
         closeModal(e.target.id);
     }
 });
+
+// iOS can latch a vertical drag to an embedded tab even at its scroll boundary.
+(function installOpeningScroll() {
+    var box = document.querySelector('.container');
+    if (!box || !(/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))) return;
+
+    // Only use a real ancestor of this message. An unrelated #chat (e.g. behind
+    // a full-screen phone), an isolated iframe or a standalone page stays native.
+    function findHost() {
+        var win = window, node = box;
+        try {
+            while (node) {
+                var chat = node.closest('#chat');
+                if (chat) return { chat: chat, frame: node };
+                node = win.frameElement;
+                win = win.parent;
+            }
+        } catch (_) {}
+        return null;
+    }
+
+    function scrollByPixels(el, dy) {
+        var before = el.scrollTop;
+        el.scrollTop = before + dy;
+        return dy - (el.scrollTop - before);
+    }
+
+    function move(g, dy) {
+        var chat = g.host.chat;
+        // Bring a partly visible message into view before scrolling its text.
+        if (dy > 0 && g.inner.length) {
+            var offset = g.host.frame.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+            if (offset > 0) {
+                var amount = Math.min(dy, offset);
+                dy = dy - amount + scrollByPixels(chat, amount);
+            }
+        }
+        for (var i = 0; i < g.inner.length && Math.abs(dy) > 0.5; i++) {
+            dy = scrollByPixels(g.inner[i], dy);
+        }
+        if (Math.abs(dy) > 0.5) scrollByPixels(chat, dy);
+    }
+
+    var drag = null;
+    function reset() { drag = null; }
+    box.addEventListener('touchstart', function(e) {
+        reset();
+        if (e.touches.length !== 1 || e.target.closest('input, textarea, select, [contenteditable], .modal-overlay') ||
+            document.querySelector('.modal-overlay.show')) return;
+        var host = findHost();
+        if (!host || host.chat.scrollHeight <= host.chat.clientHeight) return;
+        var inner = [];
+        for (var el = e.target; el && el !== box; el = el.parentElement) {
+            if (el.scrollHeight > el.clientHeight + 1 && /^(auto|scroll)$/.test(getComputedStyle(el).overflowY)) {
+                inner.push(el);
+            }
+        }
+        var t = e.touches[0];
+        drag = { x: t.clientX, y: t.clientY, host: host, inner: inner, vertical: false };
+    }, { passive: true });
+
+    box.addEventListener('touchmove', function(e) {
+        if (!drag) return;
+        if (e.touches.length !== 1 || !e.cancelable || e.defaultPrevented) return reset();
+        var t = e.touches[0], dy = drag.y - t.clientY;
+        if (!drag.vertical) {
+            var dx = Math.abs(t.clientX - drag.x);
+            if (Math.max(dx, Math.abs(dy)) < 4) return;
+            if (dx >= Math.abs(dy)) return reset();
+            drag.vertical = true;
+        }
+        e.preventDefault();
+        drag.y = t.clientY;
+        move(drag, dy);
+    }, { passive: false });
+    box.addEventListener('touchend', reset, { passive: true });
+    box.addEventListener('touchcancel', reset, { passive: true });
+})();
